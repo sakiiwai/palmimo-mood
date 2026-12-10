@@ -5,4 +5,5 @@ requires-python = ">=3.13"
 dependencies = [
     "openai>=3.66.0",
     "palmimo-sdk[hardware,speech,vision]>=0.1.5",
+    "piper-plus[cpu]>=2.0.2,<3",
 ]
