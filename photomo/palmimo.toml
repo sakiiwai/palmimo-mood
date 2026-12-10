@@ -19,7 +19,7 @@ command = [
   "{ask}",
 ]
 
-# 撮影後、写真を見るページ（gallery_seconds が 0 より大きいときだけ開けます）。
+# 起動中に開けるページ。カメラのライブ映像・いまのアドバイス・撮った写真が見られます。
 url = "http://{host}:{port}/"
 
 devices = ["camera", "audio", "motor_display"]
@@ -79,11 +79,11 @@ type = "int"
 default = 120
 min = 0
 max = 600
-description = "撮影後に写真をブラウザで見られる秒数（0 で配信しない）"
+description = "撮影が終わったあとも、ブラウザで写真を見られる秒数"
 
 [params.port]
 type = "int"
 default = 8080
 min = 1024
 max = 65535
-description = "写真を見るページのポート番号"
+description = "ブラウザ表示（ライブ映像と写真）のポート番号"

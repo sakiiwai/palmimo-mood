@@ -15,7 +15,6 @@
 
 import argparse
 import base64
-import functools
 import http.server
 import json
 import logging
@@ -204,34 +203,161 @@ def to_jpeg(frame, max_width: int | None = None, quality: int = 90) -> bytes:
 
 
 class FrameSource:
-    """フレームの取得元。実機の頭カメラ / PC のカメラ / 画像ファイルを同じ形で扱う。"""
+    """フレームの取得元。実機の頭カメラ / PC のカメラ / 画像ファイルを同じ形で扱う。
+
+    grab() はいつ呼んでも「いま」の映像を返すので、AI の分析・撮影・ブラウザの
+    ライブ表示が同じカメラを取り合わずに使える。
+    """
 
     def __init__(self, robot: Palmimo, image: str | None, webcam: int | None) -> None:
         self._robot = robot
-        self._image = image
+        self._still = None
         self._webcam = None
-        if image is None and webcam is not None:
+        self._latest = None
+        self._stop = threading.Event()
+        if image is not None:
+            import cv2
+
+            self._still = cv2.imread(image)
+        elif webcam is not None:
             import cv2
 
             self._webcam = cv2.VideoCapture(webcam)
+            threading.Thread(target=self._read_webcam, daemon=True).start()
+
+    def _read_webcam(self) -> None:
+        while not self._stop.is_set():
+            ok, frame = self._webcam.read()
+            if ok and frame is not None:
+                self._latest = frame
+            else:
+                time.sleep(0.05)
 
     def grab(self):
         """最新のフレームを返す。取れなければ None。"""
-        import cv2
-
-        if self._image is not None:
-            return cv2.imread(self._image)
-        reader = self._webcam.read if self._webcam is not None else self._robot.camera.read
-        frame = None
-        for _ in range(4):  # 古いフレームがバッファに残るので数枚読み捨てる
-            ok, grabbed = reader()
-            if ok and grabbed is not None:
-                frame = grabbed
-        return frame
+        if self._still is not None:
+            return self._still
+        if self._webcam is not None:
+            deadline = time.monotonic() + 3.0
+            while self._latest is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            return self._latest
+        # 実機: SDK が裏で読み続けている最新フレームをもらう
+        return self._robot.camera.latest(timeout=3.0)
 
     def close(self) -> None:
+        self._stop.set()
         if self._webcam is not None:
+            time.sleep(0.1)
             self._webcam.release()
+
+
+# ---------- ブラウザ表示 ----------
+
+VIEW_PAGE = """<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photomo</title>
+<style>
+  body { margin: 0; font-family: system-ui, sans-serif; background: #111; color: #f5f5f5; }
+  main { max-width: 760px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .live { width: 100%; border-radius: 12px; background: #222; display: block; }
+  .say { font-size: 20px; margin: 14px 0 4px; min-height: 1.5em; }
+  .meta { color: #aaa; font-size: 13px; margin-bottom: 16px; }
+  h2 { font-size: 15px; margin: 20px 0 8px; }
+  .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .photos img { width: 100%; border-radius: 8px; display: block; }
+  .empty { color: #777; font-size: 13px; }
+</style></head><body><main>
+<h1>Photomo ライブビュー</h1>
+<img class="live" id="live" alt="Palmimo のカメラ映像">
+<div class="say" id="say"></div>
+<div class="meta" id="meta"></div>
+<h2>撮った写真</h2>
+<div class="photos" id="photos"></div>
+<script>
+const live = document.getElementById('live');
+function refreshLive() { live.src = '/live.jpg?t=' + Date.now(); }
+live.onload = () => setTimeout(refreshLive, 150);
+live.onerror = () => setTimeout(refreshLive, 1000);
+refreshLive();
+let shown = '';
+async function refreshStatus() {
+  try {
+    const s = await (await fetch('/status.json', {cache: 'no-store'})).json();
+    document.getElementById('say').textContent = s.message ? '「' + s.message + '」' : '';
+    document.getElementById('meta').textContent =
+      '撮影イメージ: ' + (s.style || '-') + (s.score ? ' ／ 一致度 ' + s.score + '点' : '') + ' ／ ' + s.phase;
+    const key = s.photos.join(',');
+    if (key !== shown) {
+      shown = key;
+      const box = document.getElementById('photos');
+      box.innerHTML = s.photos.length ? '' : '<div class="empty">まだありません</div>';
+      for (const name of s.photos) {
+        const a = document.createElement('a'); a.href = '/photos/' + name; a.target = '_blank';
+        const img = document.createElement('img'); img.src = '/photos/' + name; img.alt = name;
+        a.appendChild(img); box.appendChild(a);
+      }
+    }
+  } catch (e) {}
+  setTimeout(refreshStatus, 1000);
+}
+refreshStatus();
+</script></main></body></html>"""
+
+# ブラウザに見せる現在の状態（撮影の流れの中で更新する）
+STATUS: dict = {"style": "", "message": "", "score": 0, "phase": "準備中", "photos": []}
+
+
+def start_live_view(source: FrameSource, port: int) -> http.server.ThreadingHTTPServer | None:
+    """カメラ映像・いまのアドバイス・撮った写真を見られるページを配信する。"""
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args) -> None:  # アクセスログでアプリのログを埋めない
+            pass
+
+        def _send(self, body: bytes, content_type: str, status: int = 200) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:
+            path = self.path.split("?", 1)[0]
+            try:
+                if path == "/":
+                    self._send(VIEW_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+                elif path == "/live.jpg":
+                    frame = source.grab()
+                    if frame is None:
+                        self._send(b"", "text/plain", 503)
+                    else:
+                        self._send(to_jpeg(frame, max_width=960, quality=70), "image/jpeg")
+                elif path == "/status.json":
+                    self._send(json.dumps(STATUS, ensure_ascii=False).encode("utf-8"), "application/json")
+                elif path.startswith("/photos/"):
+                    name = Path(path).name  # フォルダの外は読ませない
+                    photo = PHOTO_DIR / name
+                    if name in STATUS["photos"] and photo.is_file():
+                        self._send(photo.read_bytes(), "image/jpeg")
+                    else:
+                        self._send(b"", "text/plain", 404)
+                else:
+                    self._send(b"", "text/plain", 404)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+    try:
+        server = http.server.ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    except OSError as exc:
+        logger.warning("ブラウザ表示を始められませんでした（ポート %d）: %s", port, exc)
+        return None
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    logger.info("ブラウザで見られます: http://<Palmimo のアドレス>:%d/", port)
+    return server
 
 
 # ---------- ロボット ----------
@@ -295,6 +421,7 @@ class Photographer:
     def say(self, text: str) -> None:
         """声で伝える。スピーカーがなければログだけ。話し終わるまで待つ。"""
         logger.info("Photomo「%s」", text)
+        STATUS["message"] = text
         handle = self.robot.say(text, lang="ja")
         if handle is not None:
             handle.join(timeout=20)
@@ -387,8 +514,10 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
             me.say("ごめん、カメラの調子が悪いみたい")
             return None
         me.face("THINKING")
+        STATUS["phase"] = f"構図をチェック中（{round_no}/{rounds}）"
         direction = director.direct(style, to_jpeg(frame, max_width=768, quality=80), history)
         logger.info("[分析 %d/%d] 一致度 %d点 / %s", round_no, rounds, direction["match_score"], direction["observation"])
+        STATUS["score"] = direction["match_score"]
         me.face(direction["expression"])
         me.aim(direction["neck_yaw_delta"], direction["neck_pitch_delta"])
         if direction["ready"]:
@@ -399,6 +528,7 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
         time.sleep(pause)  # ユーザーが動くのを待つ
 
     me.face("HAPPY")
+    STATUS["phase"] = "撮影"
     me.say("いい感じ！そのまま、3、2、1！")
     frame = source.grab()
     if frame is None:
@@ -408,6 +538,8 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
     path = PHOTO_DIR / f"photomo-{datetime.now():%Y%m%d-%H%M%S}-{index}.jpg"
     path.write_bytes(to_jpeg(frame, quality=92))
     logger.info("撮影しました: %s", path)
+    STATUS["photos"] = [*STATUS["photos"], path.name]
+    STATUS["phase"] = "撮れた写真をチェック中"
     me.face("LAUGH")
     me.gesture("nod", 1.6)
 
@@ -416,16 +548,6 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
     me.say(feedback["good_point"])
     me.say(feedback["next_idea"])
     return path
-
-
-def serve_gallery(port: int, seconds: int) -> None:
-    """撮った写真をブラウザで見られるように、しばらく配信する。"""
-    handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(PHOTO_DIR))
-    server = http.server.ThreadingHTTPServer(("0.0.0.0", port), handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    logger.info("写真はブラウザで見られます（ポート %d、%d 秒間）", port, seconds)
-    time.sleep(seconds)
-    server.shutdown()
 
 
 def main() -> None:
@@ -438,8 +560,9 @@ def main() -> None:
     parser.add_argument("--ask", action="store_true", help="最初に Palmimo から撮りたいテイストを声で聞く")
     parser.add_argument("--listen-seconds", type=float, default=6.0, help="答えを聞き取る秒数")
     parser.add_argument("--stt-model", default="gpt-transcribe", help="声を文字にする OpenAI のモデル")
-    parser.add_argument("--gallery-port", type=int, default=8080)
-    parser.add_argument("--gallery-seconds", type=int, default=0, help="撮影後に写真を配信する秒数（0 で配信しない）")
+    parser.add_argument("--gallery-port", type=int, default=8080, help="ブラウザ表示のポート番号")
+    parser.add_argument("--gallery-seconds", type=int, default=0, help="撮影が終わったあとも写真を見られる秒数")
+    parser.add_argument("--no-view", action="store_true", help="ブラウザ表示を使わない")
     parser.add_argument("--image", help="ローカル検証用: カメラの代わりに使う画像ファイル")
     parser.add_argument("--webcam", type=int, help="ローカル検証用: PC のカメラ番号（例: 0）")
     parser.add_argument("--mock", action="store_true", help="ローカル検証用: AI を呼ばずに仮の結果で流れを確認")
@@ -461,13 +584,17 @@ def main() -> None:
     source = FrameSource(robot, args.image, args.webcam)
     me = Photographer(robot, live)
     saved: list[Path] = []
+    STATUS["style"] = args.style
+    viewer = None if args.no_view else start_live_view(source, args.gallery_port)
     try:
         me.face("HAPPY")
         me.gesture("wave", 2.5)
         me.say("Photomoだよ。いい写真、いっしょに撮ろう")
         style = args.style
         if args.ask:
+            STATUS["phase"] = "撮りたいイメージを聞いています"
             style = ask_style(me, director, args.style, args.listen_seconds, live)
+            STATUS["style"] = style
         for i in range(1, args.shots + 1):
             logger.info("[%d/%d 枚目] 撮影イメージ: %s", i, args.shots, style)
             path = shoot_once(me, source, director, style, args.rounds, args.pause, i)
@@ -475,16 +602,24 @@ def main() -> None:
                 saved.append(path)
         me.face("LOVE")
         me.say("おつかれさま。またいつでも撮るよ")
+        STATUS["phase"] = "撮影おわり"
+        logger.info("保存した写真: %d 枚", len(saved))
+        if viewer is not None and saved and args.gallery_seconds > 0:
+            logger.info("このあと %d 秒間、ブラウザで写真を見られます", args.gallery_seconds)
+            # 見ている間は首と体を休める位置に戻しておく
+            robot.look_center()
+            robot.stop()
+            me.settle(1.0)
+            time.sleep(args.gallery_seconds)
     finally:
+        if viewer is not None:
+            viewer.shutdown()
         source.close()
         robot.look_center()
         robot.stop()
         if live:
             robot.run(seconds=1.0)  # ニュートラル姿勢に戻す
             robot.disconnect()
-    logger.info("保存した写真: %d 枚", len(saved))
-    if saved and args.gallery_seconds > 0:
-        serve_gallery(args.gallery_port, args.gallery_seconds)
     logger.info("done")
 
 
