@@ -219,21 +219,32 @@ class FrameSource:
 
 
 def build_robot(use_robot: bool) -> tuple[Palmimo, bool]:
-    """実機用の Palmimo を作る。つながらなければ計算のみ（ドライラン）で返す。"""
-    if use_robot:
-        try:
-            from palmimo_sdk import DynamixelDriver, FaceDisplay, HeadCamera, Speaker, SpeakerConfig
+    """実機用の Palmimo を作る。つながらなければ計算のみ（ドライラン）で返す。
 
+    スピーカーが使えないだけなら、声なし（ログに文字で出す）で続ける。
+    """
+    if not use_robot:
+        return Palmimo(), False
+    from palmimo_sdk import DynamixelDriver, FaceDisplay, HeadCamera, Speaker, SpeakerConfig
+
+    attempts = (
+        ("声あり", lambda: Speaker(SpeakerConfig(lang="ja", device_name_hint="ReSpeaker"))),
+        ("声あり（標準の出力先）", lambda: Speaker(SpeakerConfig(lang="ja"))),
+        ("声なし", lambda: None),
+    )
+    for label, make_speaker in attempts:
+        try:
             robot = Palmimo(
                 driver=DynamixelDriver(),
                 display=FaceDisplay(),
-                speaker=Speaker(SpeakerConfig(lang="ja", device_name_hint="ReSpeaker")),
+                speaker=make_speaker(),
                 camera=HeadCamera(),
             )
             robot.connect()
+            logger.info("実機に接続しました（%s）", label)
             return robot, True
-        except Exception as exc:
-            logger.warning("実機に接続できないため、ドライランで動かします: %s", exc)
+        except Exception:
+            logger.exception("実機への接続に失敗しました（%s）", label)
     return Palmimo(), False
 
 
