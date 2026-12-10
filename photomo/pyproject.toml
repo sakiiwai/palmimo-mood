@@ -7,3 +7,6 @@ dependencies = [
     "palmimo-sdk[hardware,speech,vision]>=0.1.5",
     "piper-plus[cpu]>=2.0.2,<3",
 ]
+
+[tool.uv.sources]
+palmimo-sdk = { git = "https://github.com/Jizai-inc/palmimo-devkit", subdirectory = "packages/palmimo_sdk" }

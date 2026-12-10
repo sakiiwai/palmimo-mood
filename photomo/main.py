@@ -34,6 +34,9 @@ YAW_LIMIT = 22.0
 PITCH_DOWN_LIMIT = 20.0
 PITCH_UP_LIMIT = -30.0
 
+# 日本語の声に使う Piper の音声モデル（SDK の既定と同じ）。
+VOICE_MODEL = "ja_JP-tsukuyomi-chan-medium"
+
 EXPRESSIONS = ("HAPPY", "SMILE", "LAUGH", "LOVE", "THINKING", "SURPRISED", "IDEA")
 
 DIRECTOR_PROMPT = """あなたは「Photomo」。写真を撮るのが上手な友人のような、ロボットの専属カメラマンです。
@@ -218,6 +221,21 @@ class FrameSource:
 # ---------- ロボット ----------
 
 
+def prepare_voice() -> None:
+    """日本語の音声モデル（Piper）がなければダウンロードする（初回のみ、約 40MB）。
+
+    失敗しても止めない。その場合は build_robot が声なしで続ける。
+    """
+    try:
+        from palmimo_sdk.io.tts.piper import ensure_piper_voice
+
+        logger.info("音声モデルを確認しています（初回はダウンロードに少し時間がかかります）")
+        onnx, _config = ensure_piper_voice(VOICE_MODEL)
+        logger.info("音声モデルの準備ができました: %s", onnx)
+    except Exception:
+        logger.exception("音声モデルを準備できませんでした。声なしで続けます")
+
+
 def build_robot(use_robot: bool) -> tuple[Palmimo, bool]:
     """実機用の Palmimo を作る。つながらなければ計算のみ（ドライラン）で返す。
 
@@ -225,6 +243,7 @@ def build_robot(use_robot: bool) -> tuple[Palmimo, bool]:
     """
     if not use_robot:
         return Palmimo(), False
+    prepare_voice()
     from palmimo_sdk import DynamixelDriver, FaceDisplay, HeadCamera, Speaker, SpeakerConfig
 
     attempts = (
