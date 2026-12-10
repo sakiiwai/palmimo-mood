@@ -1,8 +1,7 @@
 [project]
-name = "palmimo-mood"
+name = "mood"
 version = "0.1.0"
-description = "Add your description here"
-readme = "README.md"
+description = "Palmimo mood app"
 requires-python = ">=3.13"
 dependencies = [
     "palmimo-sdk[hardware]>=0.1.5",

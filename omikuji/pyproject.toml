@@ -1,0 +1,8 @@
+[project]
+name = "omikuji"
+version = "0.1.0"
+description = "Palmimo omikuji app"
+requires-python = ">=3.13"
+dependencies = [
+    "palmimo-sdk[hardware]>=0.1.5",
+]

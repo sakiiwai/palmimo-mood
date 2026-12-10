@@ -7,7 +7,7 @@ name = "mood"
 description = "選んだ気分を、表情とジェスチャーで演じます。show を選ぶと全部の気分を順番に演じます。"
 
 # 起動コマンド。Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
-command = ["python", "mood.py", "--mood", "{mood}", "--repeat", "{repeat}"]
+command = ["python", "main.py", "--mood", "{mood}", "--repeat", "{repeat}"]
 
 # サーボと顔ディスプレイを使う。
 devices = ["motor_display"]

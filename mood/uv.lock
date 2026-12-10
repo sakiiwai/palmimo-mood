@@ -1,0 +1,52 @@
+version = 1
+revision = 3
+requires-python = ">=3.13"
+
+[[package]]
+name = "dynamixel-sdk"
+version = "4.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyserial" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/c0/93/87fb2aa84c173a93397ed165827853a54177d13e55dc3e240f400bc00247/dynamixel_sdk-4.1.0.tar.gz", hash = "sha256:9ffcc12ab72623f4bf6c0e1df8cd256a1fa19a7099204c002ff9b7fc0027e26d", size = 29655, upload-time = "2026-09-14T04:42:20.029Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/01/4a/c58bf575b5eec48ac3fe54c74c1fdd5a456ac8b03249f5e53dc0be503041/dynamixel_sdk-4.1.0-py3-none-any.whl", hash = "sha256:4cb91491edcb5c0b9d7eda34935c26ae6a37c1fe766cc6c4b58bc6583fb941f2", size = 103484, upload-time = "2026-09-14T04:42:18.661Z" },
+]
+
+[[package]]
+name = "mood"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "palmimo-sdk", extra = ["hardware"] },
+]
+
+[package.metadata]
+requires-dist = [{ name = "palmimo-sdk", extras = ["hardware"], specifier = ">=0.1.5" }]
+
+[[package]]
+name = "palmimo-sdk"
+version = "0.1.5"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyserial" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b4/da/3c208b479a7ba234b24e6228d62c61c6cf3f4afe02f89a75f9e8cdc3ef26/palmimo_sdk-0.1.5.tar.gz", hash = "sha256:90d7d23ba7233bf71259c3136c09e81cd3258be639e935dcea6b741b7b9a9e34", size = 459188, upload-time = "2026-11-29T17:07:51.59Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/03/7a/519db005ce25faa67694a213f4847f23f58b3829da739baa26d6f69b2d46/palmimo_sdk-0.1.5-py3-none-any.whl", hash = "sha256:392247fe871292313637167e57d7b79001927bea440c82d4f5919a96779b6c1e", size = 293786, upload-time = "2026-11-29T17:07:50.026Z" },
+]
+
+[package.optional-dependencies]
+hardware = [
+    { name = "dynamixel-sdk" },
+]
+
+[[package]]
+name = "pyserial"
+version = "3.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1e/7d/ae3f0a63f41e4d2f6cb66a5b57197850f919f59e558159a4dd3a818f5082/pyserial-3.5.tar.gz", hash = "sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb", size = 159125, upload-time = "2020-11-23T03:59:15.045Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/07/bc/587a445451b253b285629263eb51c2d8e9bcea4fc97826266d186f96f558/pyserial-3.5-py2.py3-none-any.whl", hash = "sha256:c4451db6ba391ca6ca299fb3ec7bae67a5c55dde170964c7a14ceefec02f2cf0", size = 90585, upload-time = "2020-11-23T03:59:13.41Z" },
+]
