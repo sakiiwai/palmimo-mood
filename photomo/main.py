@@ -2,7 +2,9 @@
 
 撮りたい写真のイメージ（例:「韓国風のおしゃれな写真」）を伝えると、Palmimo が
 カメラ映像を AI で分析し、ポーズや立ち位置を 1 つずつ声でアドバイスし、
-自分の首の角度も調整して、カウントダウンのあと撮影する。撮った写真は JPEG で保存し、
+自分の首の角度も調整して、カウントダウンのあと撮影する。
+--ask を付けると、最初に Palmimo のほうから「どんなテイストの写真が撮りたい？」と
+声で聞き、マイクで聞き取った答えを撮影イメージとして使う。撮った写真は JPEG で保存し、
 良かった点と次の提案を伝える。
 
 ローカル検証（実機なし）:
@@ -87,8 +89,9 @@ REVIEW_PROMPT = """あなたは「Photomo」。写真を撮るのが上手な友
 class Director:
     """カメラ画像を AI に見せて、ディレクションを JSON で受け取る。"""
 
-    def __init__(self, model: str, mock: bool) -> None:
+    def __init__(self, model: str, mock: bool, stt_model: str = "gpt-transcribe") -> None:
         self.model = model
+        self.stt_model = stt_model
         self.mock = mock
         self._mock_round = 0
         self._client = None
@@ -114,6 +117,19 @@ class Director:
             ],
         )
         return json.loads(response.choices[0].message.content)
+
+    def transcribe(self, wav: bytes) -> str:
+        """録音した声（WAV）を文字にする。聞き取れなければ空文字を返す。"""
+        if self.mock:
+            return "韓国風のおしゃれな写真"
+        try:
+            result = self._client.audio.transcriptions.create(
+                model=self.stt_model, file=("speech.wav", wav, "audio/wav"), language="ja"
+            )
+            return (result.text or "").strip()
+        except Exception as exc:
+            logger.error("音声の聞き取りに失敗しました: %s", exc)
+            return ""
 
     def direct(self, style: str, jpeg: bytes, history: list[str]) -> dict:
         """いまの映像に対するディレクションを返す。失敗しても撮影を止めない。"""
@@ -311,6 +327,50 @@ class Photographer:
             self.robot.step_n(round(seconds * 60))
 
 
+# ---------- 聞き取り ----------
+
+
+def record_voice(seconds: float) -> bytes | None:
+    """実機のマイクで録音して WAV を返す。使えなければ None。"""
+    try:
+        from palmimo_sdk import Microphone, MicrophoneConfig
+
+        with Microphone(MicrophoneConfig(device_name_hint="ReSpeaker")) as mic:
+            return mic.record(seconds)
+    except Exception:
+        logger.exception("マイクで録音できませんでした")
+        return None
+
+
+def ask_style(me: "Photographer", director: Director, fallback: str, seconds: float, live: bool) -> str:
+    """Palmimo のほうから撮りたいテイストを声で聞き、答えを撮影イメージとして返す。
+
+    聞き取れなかったときは fallback（Portal で設定したイメージ）を使う。
+    """
+    me.face("IDEA")
+    me.say("どんなテイストの写真が撮りたい？")
+    me.face("THINKING")
+    if director.mock:
+        heard = director.transcribe(b"")
+    elif live:
+        logger.info("聞いています（%.0f 秒）…", seconds)
+        wav = record_voice(seconds)
+        heard = director.transcribe(wav) if wav else ""
+    else:
+        heard = input("（ローカル検証）撮りたいテイストを入力してください: ").strip()
+    if not heard:
+        logger.info("聞き取れなかったので、設定のイメージを使います: %s", fallback)
+        me.face("SMILE")
+        me.say("うまく聞き取れなかったから、おまかせで撮るね")
+        return fallback
+    heard = heard[:100]
+    logger.info("聞き取った撮影イメージ: %s", heard)
+    me.face("HAPPY")
+    me.gesture("nod", 1.6)
+    me.say(f"オッケー、{heard[:30]}だね。まかせて")
+    return heard
+
+
 # ---------- 撮影の流れ ----------
 
 
@@ -318,6 +378,8 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
                rounds: int, pause: float, index: int) -> Path | None:
     """ディレクション → カウントダウン → 撮影 → フィードバック、を 1 回行う。"""
     history: list[str] = []
+    me.face("SMILE")
+    me.say("じゃあ撮っていくよ。まずはカメラのほうを向いてね")
     for round_no in range(1, rounds + 1):
         frame = source.grab()
         if frame is None:
@@ -373,6 +435,9 @@ def main() -> None:
     parser.add_argument("--rounds", type=int, default=3, help="1 枚あたりのアドバイス回数の上限")
     parser.add_argument("--pause", type=float, default=3.0, help="アドバイスのあと、動くのを待つ秒数")
     parser.add_argument("--model", default="gpt-6-luna", help="画像を分析する OpenAI のモデル")
+    parser.add_argument("--ask", action="store_true", help="最初に Palmimo から撮りたいテイストを声で聞く")
+    parser.add_argument("--listen-seconds", type=float, default=6.0, help="答えを聞き取る秒数")
+    parser.add_argument("--stt-model", default="gpt-transcribe", help="声を文字にする OpenAI のモデル")
     parser.add_argument("--gallery-port", type=int, default=8080)
     parser.add_argument("--gallery-seconds", type=int, default=0, help="撮影後に写真を配信する秒数（0 で配信しない）")
     parser.add_argument("--image", help="ローカル検証用: カメラの代わりに使う画像ファイル")
@@ -389,7 +454,7 @@ def main() -> None:
         raise SystemExit("OPENAI_API_KEY が設定されていません（Portal の「環境変数」で設定するか、--mock を付けてください）")
 
     local = args.image is not None or args.webcam is not None
-    director = Director(args.model, args.mock)
+    director = Director(args.model, args.mock, args.stt_model)
     robot, live = build_robot(use_robot=not local)
     if not live and not local:
         raise SystemExit("実機のカメラが使えません。ローカルで試すときは --image か --webcam を指定してください")
@@ -400,9 +465,12 @@ def main() -> None:
         me.face("HAPPY")
         me.gesture("wave", 2.5)
         me.say("Photomoだよ。いい写真、いっしょに撮ろう")
+        style = args.style
+        if args.ask:
+            style = ask_style(me, director, args.style, args.listen_seconds, live)
         for i in range(1, args.shots + 1):
-            logger.info("[%d/%d 枚目]", i, args.shots)
-            path = shoot_once(me, source, director, args.style, args.rounds, args.pause, i)
+            logger.info("[%d/%d 枚目] 撮影イメージ: %s", i, args.shots, style)
+            path = shoot_once(me, source, director, style, args.rounds, args.pause, i)
             if path is not None:
                 saved.append(path)
         me.face("LOVE")

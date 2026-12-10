@@ -4,7 +4,7 @@
 schema = 1
 
 name = "photomo"
-description = "専属カメラマンロボット。撮りたい写真のイメージを伝えると、AIがカメラ映像を見てポーズを声でアドバイスし、首の角度を調整して撮影します。"
+description = "専属カメラマンロボット。どんな写真が撮りたいかを声で聞き、AIがカメラ映像を見てポーズを声でアドバイスし、首の角度を調整して撮影します。"
 
 command = [
   "python", "main.py",
@@ -14,6 +14,9 @@ command = [
   "--model", "{model}",
   "--gallery-port", "{port}",
   "--gallery-seconds", "{gallery_seconds}",
+  "--listen-seconds", "{listen_seconds}",
+  "--stt-model", "{stt_model}",
+  "{ask}",
 ]
 
 # 撮影後、写真を見るページ（gallery_seconds が 0 より大きいときだけ開けます）。
@@ -30,7 +33,26 @@ help_url = "https://platform.openai.com/api-keys"
 type = "string"
 default = "自然な雰囲気で撮って"
 max_length = 100
-description = "撮りたい写真のイメージ。例: 韓国風のおしゃれな写真を撮って / 雑誌のような写真を撮って"
+description = "撮りたい写真のイメージ（声で聞かないとき、または聞き取れなかったときに使います）。例: 韓国風のおしゃれな写真を撮って / 雑誌のような写真を撮って"
+
+[params.ask]
+type = "bool"
+default = true
+flag = "--ask"
+description = "オンにすると、最初に Palmimo から「どんなテイストの写真が撮りたい？」と声で聞きます。聞き取れなかったときは style を使います。"
+
+[params.listen_seconds]
+type = "int"
+default = 6
+min = 3
+max = 15
+description = "答えを聞き取る秒数"
+
+[params.stt_model]
+type = "string"
+default = "gpt-transcribe"
+pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+description = "声を文字にする OpenAI のモデル名"
 
 [params.shots]
 type = "int"
