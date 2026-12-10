@@ -278,9 +278,13 @@ VIEW_PAGE = """<!doctype html>
 <div class="photos" id="photos"></div>
 <script>
 const live = document.getElementById('live');
-function refreshLive() { live.src = '/live.jpg?t=' + Date.now(); }
-live.onload = () => setTimeout(refreshLive, 150);
-live.onerror = () => setTimeout(refreshLive, 1000);
+// 次のコマを裏で読み込んでから差し替える（配信が止まっても最後の映像を残す）
+function refreshLive() {
+  const next = new Image();
+  next.onload = () => { live.src = next.src; setTimeout(refreshLive, 150); };
+  next.onerror = () => setTimeout(refreshLive, 1000);
+  next.src = '/live.jpg?t=' + Date.now();
+}
 refreshLive();
 let shown = '';
 async function refreshStatus() {
