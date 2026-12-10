@@ -1,0 +1,26 @@
+# Palmimo Portal がこのアプリを一覧に出し、設定フォームを作り、起動するための定義。
+# 仕様: https://github.com/Jizai-inc/palmimo-devkit/blob/main/doc/reference/app-manifest.md
+
+schema = 1
+
+name = "mood"
+description = "選んだ気分を、表情とジェスチャーで演じます。show を選ぶと全部の気分を順番に演じます。"
+
+# 起動コマンド。Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
+command = ["python", "mood.py", "--mood", "{mood}", "--repeat", "{repeat}"]
+
+# サーボと顔ディスプレイを使う。
+devices = ["motor_display"]
+
+[params.mood]
+type = "enum"
+choices = ["show", "happy", "love", "thanks", "excited", "thinking", "sad", "sleepy"]
+default = "show"
+description = "演じる気分。show は全部を順番に演じます。"
+
+[params.repeat]
+type = "int"
+default = 1
+min = 1
+max = 5
+description = "くり返す回数"

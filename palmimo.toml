@@ -3,24 +3,30 @@
 
 schema = 1
 
-name = "mood"
-description = "選んだ気分を、表情とジェスチャーで演じます。show を選ぶと全部の気分を順番に演じます。"
+name = "omikuji"
+description = "Palmimo がおみくじを引き、結果を表情と動きで伝えます。大吉なら拍手とダンス、凶ならはげましてくれます。"
 
 # 起動コマンド。Portal はこれをアプリのディレクトリで `uv run` 経由で実行する。
-command = ["python", "main.py", "--mood", "{mood}", "--repeat", "{repeat}"]
+command = ["python", "main.py", "--topic", "{topic}", "--fortune", "{fortune}", "--draws", "{draws}"]
 
 # サーボと顔ディスプレイを使う。
 devices = ["motor_display"]
 
-[params.mood]
+[params.topic]
 type = "enum"
-choices = ["show", "happy", "love", "thanks", "excited", "thinking", "sad", "sleepy"]
-default = "show"
-description = "演じる気分。show は全部を順番に演じます。"
+choices = ["general", "work", "love", "health"]
+default = "general"
+description = "占う運勢。general=総合運 / work=仕事運 / love=恋愛運 / health=健康運"
 
-[params.repeat]
+[params.fortune]
+type = "enum"
+choices = ["random", "daikichi", "chukichi", "shokichi", "kichi", "suekichi", "kyo"]
+default = "random"
+description = "random でランダムに引きます。デモ用に結果を固定することもできます。"
+
+[params.draws]
 type = "int"
 default = 1
 min = 1
 max = 5
-description = "くり返す回数"
+description = "引く回数"
