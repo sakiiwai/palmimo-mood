@@ -1,0 +1,67 @@
+# Photomo: Palmimo が専属カメラマンになるアプリ。
+# 仕様: https://github.com/Jizai-inc/palmimo-devkit/blob/main/doc/reference/app-manifest.md
+
+schema = 1
+
+name = "photomo"
+description = "専属カメラマンロボット。撮りたい写真のイメージを伝えると、AIがカメラ映像を見てポーズを声でアドバイスし、首の角度を調整して撮影します。"
+
+command = [
+  "python", "main.py",
+  "--style", "{style}",
+  "--shots", "{shots}",
+  "--rounds", "{rounds}",
+  "--model", "{model}",
+  "--gallery-port", "{port}",
+  "--gallery-seconds", "{gallery_seconds}",
+]
+
+# 撮影後、写真を見るページ（gallery_seconds が 0 より大きいときだけ開けます）。
+url = "http://{host}:{port}/"
+
+devices = ["camera", "audio", "motor_display"]
+
+[env.OPENAI_API_KEY]
+required = true
+description = "カメラ画像を分析する OpenAI の API キー"
+help_url = "https://platform.openai.com/api-keys"
+
+[params.style]
+type = "string"
+default = "自然な雰囲気で撮って"
+max_length = 100
+description = "撮りたい写真のイメージ。例: 韓国風のおしゃれな写真を撮って / 雑誌のような写真を撮って"
+
+[params.shots]
+type = "int"
+default = 1
+min = 1
+max = 3
+description = "撮る枚数"
+
+[params.rounds]
+type = "int"
+default = 3
+min = 1
+max = 5
+description = "1 枚あたりのアドバイス回数の上限"
+
+[params.model]
+type = "string"
+default = "gpt-6-luna"
+pattern = "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+description = "画像を分析する OpenAI のモデル名"
+
+[params.gallery_seconds]
+type = "int"
+default = 120
+min = 0
+max = 600
+description = "撮影後に写真をブラウザで見られる秒数（0 で配信しない）"
+
+[params.port]
+type = "int"
+default = 8080
+min = 1024
+max = 65535
+description = "写真を見るページのポート番号"
