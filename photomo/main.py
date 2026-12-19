@@ -11,6 +11,7 @@
     uv run python main.py --mock --image sample.jpg      # API も実機も使わずに流れを確認
     uv run python main.py --image sample.jpg             # 手元の画像を本物の AI で分析
     uv run python main.py --webcam 0                     # PC のカメラで通し確認
+    uv run --extra sim python main.py --sim --mock       # バーチャルスタジオ（3D）で、首と構図の連動を確認
 """
 
 import argparse
@@ -88,7 +89,9 @@ REVIEW_PROMPT = """あなたは「Photomo」。写真を撮るのが上手な友
 class Director:
     """カメラ画像を AI に見せて、ディレクションを JSON で受け取る。"""
 
-    def __init__(self, model: str, mock: bool, stt_model: str = "gpt-transcribe") -> None:
+    def __init__(self, model: str, mock: bool, stt_model: str = "gpt-transcribe", studio=None) -> None:
+        self.studio = studio  # バーチャルスタジオ（--sim のときだけ）
+        self.yaw_at_limit = False
         self.model = model
         self.stt_model = stt_model
         self.mock = mock
@@ -132,6 +135,9 @@ class Director:
 
     def direct(self, style: str, jpeg: bytes, history: list[str]) -> dict:
         """いまの映像に対するディレクションを返す。失敗しても撮影を止めない。"""
+        if self.mock and self.studio is not None:
+            # バーチャルスタジオ: AI の代わりに、映像のどこに人が写っているかを測って決める
+            return normalize_direction(self.studio.analyze(self.yaw_at_limit))
         if self.mock:
             self._mock_round += 1
             canned = [
@@ -209,7 +215,8 @@ class FrameSource:
     ライブ表示が同じカメラを取り合わずに使える。
     """
 
-    def __init__(self, robot: Palmimo, image: str | None, webcam: int | None) -> None:
+    def __init__(self, robot: Palmimo, image: str | None, webcam: int | None, studio=None) -> None:
+        self.studio = studio
         self._robot = robot
         self._still = None
         self._webcam = None
@@ -235,6 +242,8 @@ class FrameSource:
 
     def grab(self):
         """最新のフレームを返す。取れなければ None。"""
+        if self.studio is not None:
+            return self.studio.frame  # バーチャルスタジオの、ロボット目線の映像
         if self._still is not None:
             return self._still
         if self._webcam is not None:
@@ -416,7 +425,8 @@ def build_robot(use_robot: bool) -> tuple[Palmimo, bool]:
 class Photographer:
     """話す・首を振る・表情を変える、をまとめたロボット側の操作。"""
 
-    def __init__(self, robot: Palmimo, live: bool) -> None:
+    def __init__(self, robot: Palmimo, live: bool, studio=None) -> None:
+        self.studio = studio
         self.robot = robot
         self.live = live
         self.yaw = 0.0
@@ -443,6 +453,8 @@ class Photographer:
         self.pitch = max(PITCH_UP_LIMIT, min(PITCH_DOWN_LIMIT, self.pitch + pitch_delta))
         moved = self.robot.look(pitch=NeckPitchDegrees(self.pitch), yaw=NeckYawDegrees(self.yaw))
         logger.info("首の角度: 左右 %.0f 度 / 上下 %.0f 度%s", self.yaw, self.pitch, "" if moved else "（首を保護中のため動かせません）")
+        if self.studio is not None:
+            self.studio.set_neck(self.yaw, self.pitch)  # 仮想カメラの向きも同じだけ動かす
         self.settle(0.8)
 
     def gesture(self, motion: str, seconds: float) -> None:
@@ -519,17 +531,25 @@ def shoot_once(me: Photographer, source: FrameSource, director: Director, style:
             return None
         me.face("THINKING")
         STATUS["phase"] = f"構図をチェック中（{round_no}/{rounds}）"
+        if source.studio is not None:
+            # バーチャルスタジオ: 各回にロボットが見ていた映像を残す（構図の変化を見比べる用）
+            preview = Path(__file__).resolve().parent / "sim_preview"
+            preview.mkdir(exist_ok=True)
+            (preview / f"round-{round_no}.jpg").write_bytes(to_jpeg(frame, quality=88))
         direction = director.direct(style, to_jpeg(frame, max_width=768, quality=80), history)
         logger.info("[分析 %d/%d] 一致度 %d点 / %s", round_no, rounds, direction["match_score"], direction["observation"])
         STATUS["score"] = direction["match_score"]
         me.face(direction["expression"])
         me.aim(direction["neck_yaw_delta"], direction["neck_pitch_delta"])
+        director.yaw_at_limit = abs(me.yaw) >= YAW_LIMIT
         if direction["ready"]:
             me.say(direction["advice"])
             break
         me.say(direction["advice"])
         history.append(direction["advice"])
         time.sleep(pause)  # ユーザーが動くのを待つ
+        if source.studio is not None:
+            source.studio.user_reacts()  # バーチャルスタジオでは、被写体がアドバイスに従ったことにする
 
     me.face("HAPPY")
     STATUS["phase"] = "撮影"
@@ -570,6 +590,7 @@ def main() -> None:
     parser.add_argument("--image", help="ローカル検証用: カメラの代わりに使う画像ファイル")
     parser.add_argument("--webcam", type=int, help="ローカル検証用: PC のカメラ番号（例: 0）")
     parser.add_argument("--mock", action="store_true", help="ローカル検証用: AI を呼ばずに仮の結果で流れを確認")
+    parser.add_argument("--sim", action="store_true", help="ローカル検証用: バーチャルスタジオ（3D）の仮想カメラを使う")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -580,13 +601,19 @@ def main() -> None:
     if not args.mock and not os.environ.get("OPENAI_API_KEY"):
         raise SystemExit("OPENAI_API_KEY が設定されていません（Portal の「環境変数」で設定するか、--mock を付けてください）")
 
-    local = args.image is not None or args.webcam is not None
-    director = Director(args.model, args.mock, args.stt_model)
+    studio = None
+    if args.sim:
+        from sim_studio import VirtualStudio
+
+        studio = VirtualStudio()
+        logger.info("バーチャルスタジオを使います（仮想カメラ %dx%d）", studio.frame.shape[1], studio.frame.shape[0])
+    local = args.image is not None or args.webcam is not None or args.sim
+    director = Director(args.model, args.mock, args.stt_model, studio)
     robot, live = build_robot(use_robot=not local)
     if not live and not local:
         raise SystemExit("実機のカメラが使えません。ローカルで試すときは --image か --webcam を指定してください")
-    source = FrameSource(robot, args.image, args.webcam)
-    me = Photographer(robot, live)
+    source = FrameSource(robot, args.image, args.webcam, studio)
+    me = Photographer(robot, live, studio)
     saved: list[Path] = []
     STATUS["style"] = args.style
     viewer = None if args.no_view else start_live_view(source, args.gallery_port)

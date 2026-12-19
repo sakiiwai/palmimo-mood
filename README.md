@@ -12,3 +12,9 @@ Palmimo Portal で入れるときは、GitHub URL にこのリポジトリ、ブ
 
 各フォルダで `uv run python main.py` を実行すると、実機なしでもドライランで動きます
 （photomo は `--mock --image 画像ファイル` を付けてください）。
+
+photomo はバーチャルスタジオ（3D の部屋と人のマネキン）でも試せます。首を動かすと
+仮想カメラの構図が実際に変わります。`photomo/` で次を実行してください。
+
+    uv run --extra sim python main.py --sim --mock
+

@@ -8,5 +8,9 @@ dependencies = [
     "piper-plus[cpu]>=2.0.2,<3",
 ]
 
+[project.optional-dependencies]
+# バーチャルスタジオ（--sim）用。実機では不要です。
+sim = ["mujoco>=3.2"]
+
 [tool.uv.sources]
 palmimo-sdk = { git = "https://github.com/Jizai-inc/palmimo-devkit", subdirectory = "packages/palmimo_sdk" }
